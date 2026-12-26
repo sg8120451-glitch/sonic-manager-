@@ -27,7 +27,7 @@ jobs:
           mkdir -p source
           python3 - <<'PY'
           import zipfile
-          from pathlib import PurePosixPath
+          from pathlib import Path, PurePosixPath
           archive = "ItsMyBot.zip"
           blocked_parts = {".git", "node_modules", ".next", "dist", "build", "coverage"}
           blocked_names = {

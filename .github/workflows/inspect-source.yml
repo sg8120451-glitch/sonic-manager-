@@ -1,0 +1,69 @@
+name: Inspect uploaded bot source
+
+on:
+  push:
+    paths:
+      - "ItsMyBot.zip"
+      - ".github/workflows/inspect-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract safe source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf source
+          mkdir -p source
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import PurePosixPath
+          archive = "ItsMyBot.zip"
+          blocked_parts = {".git", "node_modules", ".next", "dist", "build", "coverage"}
+          blocked_names = {
+              ".env", ".env.local", ".env.production", "id_rsa",
+              "id_ed25519", "credentials.json", "token.json"
+          }
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  p = PurePosixPath(item.filename)
+                  if p.is_absolute() or ".." in p.parts:
+                      continue
+                  if any(part in blocked_parts for part in p.parts):
+                      continue
+                  if p.name in blocked_names or p.suffix.lower() in {".db", ".sqlite", ".sqlite3", ".pem", ".key"}:
+                      continue
+                  if item.is_dir():
+                      continue
+                  target = Path("source").joinpath(*p.parts)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(z.read(item))
+          PY
+          echo "Extracted source file count:"
+          find source -type f | wc -l
+          echo "Top-level source entries:"
+          find source -maxdepth 2 -type f | sort | head -200
+
+      - name: Publish extracted source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source
+          if git diff --cached --quiet; then
+            echo "No extracted source changes."
+          else
+            git commit -m "Extract uploaded ItsMyBot source"
+            git push
+          fi
